@@ -1,0 +1,90 @@
+package dev.howard.colorosenhance;
+
+import android.content.Context;
+import dev.howard.colorosenhance.navigation.NavigationFollowModule;
+import java.util.List;
+import java.util.Set;
+
+/** Presentation routes only. Existing preference namespaces and keys are never renamed. */
+public final class SettingsLayout {
+    public static final String SIDE_BACK = "side_back";
+    public record Page(String route,String group,String title,String summary,String parent) { }
+    private static final List<Page> PAGES=List.of(
+            new Page("cloud_notifications","cloud","通知转流体云","应用与渠道、通知种类、收纳和卡片交互","cloud"),
+            new Page("cloud_notification_apps","cloud","逐应用设置","名单、浮窗打开与渠道规则","cloud_notifications"),
+            new Page("cloud_media","cloud","媒体与实时律动","媒体常驻、逐柱频段与采样参数","cloud"),
+            new Page("cloud_capsule","cloud","小胶囊与交互","尺寸、位置、圆角、边框、循环切换与点击","cloud"),
+            new Page("cloud_cards","cloud","展开卡片","卡片间距、圆角、摄像头区域展开与背景压暗","cloud"),
+            new Page("cloud_scenes","cloud","场景与方向","状态栏解绑、锁屏动画与横竖屏场景","cloud"),
+            new Page("cloud_portrait","cloud","竖屏场景","全屏、最近任务、下拉与其他场景","cloud_scenes"),
+            new Page("cloud_landscape","cloud","横屏场景","独立配置，或沿用竖屏选择","cloud_scenes"),
+            new Page("icons_appearance","icons","时钟与图标布局","调整时钟字体、位置与图标间距","icons"),
+            new Page("icons_order","icons","编辑图标顺序","拖动调整左右区域和顺序","icons"),
+            new Page("icons_visibility","icons","仅下拉后显示","逐项选择时钟、电池与系统图标","icons"),
+            new Page(SIDE_BACK, NavigationFollowModule.GROUP, "侧滑返回", "指示器的材质与显示", "home")
+    );
+    public static final List<String> DISPLAY_GROUPS=List.of("cloud","control_center","icons","battery","navigation",SIDE_BACK,"aod");
+    public static final List<String> HOME_GROUPS=List.of("cloud","control_center","icons","aod","battery","navigation");
+    public static final List<String> SYSTEM_GROUPS=List.of("installer","sim");
+    private SettingsLayout() { }
+    public static String canonicalRoute(String route) {
+        return "sim_slots".equals(route) ? "sim" : route;
+    }
+    public static Page page(String route) {
+        route = canonicalRoute(route);
+        for(Page page:PAGES)if(page.route().equals(route))return page;
+        SettingsCatalog.Group group=SettingsCatalog.find(route);
+        return group==null?null:new Page(route,route,group.title(),group.summary(),"home");
+    }
+    public static boolean known(String route){return "home".equals(route)||page(route)!=null;}
+    public static String group(String route){Page page=page(route);return page==null?route:page.group();}
+    public static List<Page> children(String route){return PAGES.stream().filter(page->page.parent().equals(route)).toList();}
+    public static String masterSummary(SettingsCatalog.Group group) {
+        return NavigationFollowModule.GROUP.equals(group.key())
+                ? "首次使用需在 LSPosed 勾选系统框架、系统界面和系统桌面，并重启手机。"
+                : group.summary();
+    }
+    public static boolean showGroupReset(String route) {
+        if("cloud".equals(route))return false;
+        SettingsCatalog.Group group=SettingsCatalog.find(route);
+        return group!=null && group.items().stream().filter(item -> item.adjustable() && belongs(route,item))
+                .limit(3).count()==3;
+    }
+    public static boolean isSceneSetupItem(SettingsCatalog.Item item) {
+        return "unbind_status_bar".equals(item.key()) || "capsule_lock_exit".equals(item.key())
+                || "capsule_lock_keep".equals(item.key())
+                || "landscape_follow_portrait".equals(item.key());
+    }
+    public static List<SettingsCatalog.Item> items(Context context,String route){
+        Page page=page(route);if(page==null)return List.of();
+        SettingsCatalog.Group group=SettingsCatalog.find(page.group(),context);
+        if(group==null)return List.of();
+        return group.items().stream().filter(item->belongs(route,item)).toList();
+    }
+    private static boolean belongs(String route,SettingsCatalog.Item item){
+        String section=item.section();
+        return switch(route){
+            case "cloud", "cloud_notification_apps" -> false;
+            case "cloud_notifications" -> section.equals("通知转流体云");
+            case "cloud_media" -> section.equals("媒体")||section.equals("媒体实时律动参数");
+            case "cloud_capsule" -> section.startsWith("小胶囊")||section.equals("点击交互");
+            case "cloud_cards" -> section.equals("展开卡片");
+            case "cloud_scenes" -> section.equals("场景控制")||item.key().equals("landscape_follow_portrait");
+            case "cloud_portrait" -> section.startsWith("竖屏");
+            case "cloud_landscape" -> section.startsWith("横屏")&&!item.key().equals("landscape_follow_portrait");
+            case "icons" -> !section.equals("仅下拉后显示")
+                    && dev.howard.colorosenhance.icons.StatusBarAppearance.setting(item.key()) == null;
+            case "icons_appearance" -> dev.howard.colorosenhance.icons.StatusBarAppearance.setting(item.key()) != null;
+            case "icons_visibility" -> section.equals("仅下拉后显示");
+            case "icons_order" -> false;
+            case SIDE_BACK -> SettingsCatalog.NAVIGATION_BACK_SECTION.equals(section);
+            case NavigationFollowModule.GROUP -> !SettingsCatalog.NAVIGATION_BACK_SECTION.equals(section);
+            default -> true;
+        };
+    }
+    public static Set<String> routes(){
+        var routes=new java.util.LinkedHashSet<String>();routes.add("home");
+        for(var group:SettingsCatalog.GROUPS)routes.add(group.key());
+        for(var page:PAGES)routes.add(page.route());return Set.copyOf(routes);
+    }
+}
